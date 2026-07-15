@@ -8,73 +8,70 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "id": "375427c1-805c-47a9-b69f-78730b4a05df",
+      "id": "2338d5e9-d028-47fb-8cbc-a153aec3e456",
       "name": "Webhook - Receive Brief Request",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
         0,
-        300
+        272
       ],
       "webhookId": "d6ed8a0d-202a-488c-9bba-d0807b4665c4"
     },
     {
       "parameters": {
-        "language": "javaScript",
-        "jsCode": "// Mocked \"AI structuring\" step: rule-based extraction instead of a real LLM\n// call. Swap this out for a real AI Agent / HTTP Request node later without\n// changing anything downstream, as long as it returns the same fields.\nconst item = $input.first().json;\nconst rawText = (item.requestText || '').toString();\nconst requestId = 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);\nconst receivedAt = new Date().toISOString();\n\nfunction normalize(text) {\n  return text.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/[.,!?]+$/g, '');\n}\n\nfunction hashText(text) {\n  const normalized = normalize(text);\n  let hash = 5381;\n  for (let i = 0; i < normalized.length; i++) {\n    hash = (hash * 33) ^ normalized.charCodeAt(i);\n  }\n  return (hash >>> 0).toString(16);\n}\n\nconst requestHash = item.requestHash || hashText(rawText);\n\n// ---- Asset type ----\nconst ASSET_KEYWORDS = [\n  { pattern: /\\bemails?\\b/i, label: 'Email' },\n  { pattern: /\\blinkedin ads?\\b/i, label: 'LinkedIn Ad' },\n  { pattern: /\\bfacebook ads?\\b/i, label: 'Facebook Ad' },\n  { pattern: /\\binstagram (posts?|ads?|stories?)\\b/i, label: 'Instagram Post' },\n  { pattern: /\\bbanners?\\b/i, label: 'Banner' },\n  { pattern: /\\bvideos?\\b/i, label: 'Video' },\n  { pattern: /\\bblog posts?\\b/i, label: 'Blog Post' },\n  { pattern: /\\bflyers?\\b/i, label: 'Flyer' },\n  { pattern: /\\bbrochures?\\b/i, label: 'Brochure' },\n  { pattern: /\\bsocial (media )?posts?\\b/i, label: 'Social Post' },\n  { pattern: /\\bads?\\b/i, label: 'Ad' },\n];\nlet assetType = 'Unspecified';\nfor (const entry of ASSET_KEYWORDS) {\n  if (entry.pattern.test(rawText)) { assetType = entry.label; break; }\n}\n\n// ---- Number of assets ----\nconst WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };\nlet numberOfAssets = null;\nconst digitMatch = rawText.match(/\\b(\\d{1,2})\\b(?=[^.]*?\\b(ads?|emails?|videos?|banners?|posts?|flyers?|brochures?)\\b)/i);\nif (digitMatch) {\n  numberOfAssets = parseInt(digitMatch[1], 10);\n} else {\n  const lower = rawText.toLowerCase();\n  for (const word of Object.keys(WORD_NUMBERS)) {\n    if (new RegExp('\\\\b' + word + '\\\\b').test(lower)) { numberOfAssets = WORD_NUMBERS[word]; break; }\n  }\n}\nconst numberOfAssetsMissing = numberOfAssets === null;\nif (numberOfAssets === null) numberOfAssets = 1;\n\n// ---- Target audience ----\nlet targetAudience = null;\nconst audienceMatch = rawText.match(/\\btarget(?:ing|ed)?\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|\\bfocus\\b|\\bwe need\\b|$)/i);\nif (audienceMatch) {\n  targetAudience = audienceMatch[1].trim();\n} else {\n  const forMatch = rawText.match(/\\bfor\\s+(our|the)\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|$)/i);\n  if (forMatch) targetAudience = forMatch[2].trim();\n}\n\n// ---- Core message ----\nlet coreMessage = null;\nconst focusMatch = rawText.match(/\\bfocus(?:ed|es|ing)?\\s+on\\s+([a-z0-9 ,'&-]+?)(?:\\.|$)/i);\nif (focusMatch) coreMessage = focusMatch[1].trim();\n\n// ---- Deadline ----\nconst WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];\nlet deadline = null;\nconst byMatch = rawText.match(/\\b(?:by|due)\\s+(next\\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow|today|end of (?:this |next )?week|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)/i);\nif (byMatch) {\n  const phrase = byMatch[2].toLowerCase();\n  const now = new Date(receivedAt);\n  if (phrase === 'today') {\n    deadline = now.toISOString().slice(0, 10);\n  } else if (phrase === 'tomorrow') {\n    const d = new Date(now); d.setDate(d.getDate() + 1);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (phrase.startsWith('end of')) {\n    const d = new Date(now);\n    const addWeek = phrase.includes('next') ? 7 : 0;\n    const daysToFriday = (5 - d.getDay() + 7) % 7;\n    d.setDate(d.getDate() + daysToFriday + addWeek);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (WEEKDAYS.includes(phrase)) {\n    const targetDay = WEEKDAYS.indexOf(phrase);\n    const d = new Date(now);\n    let diff = (targetDay - d.getDay() + 7) % 7;\n    if (diff === 0) diff = 7;\n    if (byMatch[1]) diff += 7;\n    d.setDate(d.getDate() + diff);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (/\\d{1,2}\\/\\d{1,2}/.test(phrase)) {\n    const parts = phrase.split('/').map(Number);\n    const year = parts[2] ? (parts[2] < 100 ? 2000 + parts[2] : parts[2]) : now.getFullYear();\n    const d = new Date(year, parts[0] - 1, parts[1]);\n    deadline = d.toISOString().slice(0, 10);\n  }\n}\n\n// ---- Missing information ----\nconst missingInformation = [];\nif (numberOfAssetsMissing) missingInformation.push('Number of assets was not stated - defaulted to 1.');\nif (!targetAudience) missingInformation.push('Target audience was not clearly stated.');\nif (!coreMessage) missingInformation.push('Core message / creative angle was not clearly stated.');\nif (!deadline) missingInformation.push('Deadline was not stated.');\nif (assetType === 'Unspecified') missingInformation.push('Asset type could not be identified.');\n\n// ---- Priority (mirrors frontend/src/utils/priority.ts) ----\nfunction calculatePriority(deadlineIso, numAssets, referenceDate) {\n  const assets = Number.isFinite(numAssets) && numAssets > 0 ? numAssets : 1;\n  if (!deadlineIso) return assets >= 6 ? 'Medium' : 'Low';\n  const deadlineDate = new Date(deadlineIso);\n  if (isNaN(deadlineDate.getTime())) return assets >= 6 ? 'Medium' : 'Low';\n  const msPerDay = 1000 * 60 * 60 * 24;\n  const daysUntil = Math.ceil((deadlineDate.getTime() - referenceDate.getTime()) / msPerDay);\n  if (daysUntil <= 1) return 'High';\n  const urgencyScore = daysUntil <= 3 ? 3 : daysUntil <= 7 ? 2 : 1;\n  const volumeScore = assets >= 10 ? 3 : assets >= 4 ? 2 : 1;\n  const total = urgencyScore + volumeScore;\n  if (total >= 5) return 'High';\n  if (total >= 3) return 'Medium';\n  return 'Low';\n}\nconst priority = calculatePriority(deadline, numberOfAssets, new Date(receivedAt));\n\n// ---- Recommended next step ----\nlet recommendedNextStep;\nif (missingInformation.length > 0) {\n  recommendedNextStep = 'Confirm the missing details above with the requester before starting production.';\n} else if (priority === 'High') {\n  recommendedNextStep = 'Kick off immediately - flag to the team as high priority.';\n} else {\n  recommendedNextStep = 'Add to the production queue at standard priority.';\n}\n\nreturn [{\n  json: {\n    requestId,\n    requestText: rawText,\n    requestHash,\n    receivedAt,\n    assetType,\n    numberOfAssets,\n    targetAudience: targetAudience || 'Not specified',\n    coreMessage: coreMessage || 'Not specified',\n    deadline,\n    priority,\n    missingInformation,\n    recommendedNextStep,\n  }\n}];"
+        "jsCode": "// Mocked \"AI structuring\" step: rule-based extraction instead of a real LLM\n// call. Swap this out for a real AI Agent / HTTP Request node later without\n// changing anything downstream, as long as it returns the same fields.\nconst item = $input.first().json;\n   const body = item.body || item;\n   const rawText = (body.requestText || '').toString();\nconst requestId = 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);\nconst receivedAt = new Date().toISOString();\n\nfunction normalize(text) {\n  return text.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/[.,!?]+$/g, '');\n}\n\nfunction hashText(text) {\n  const normalized = normalize(text);\n  let hash = 5381;\n  for (let i = 0; i < normalized.length; i++) {\n    hash = (hash * 33) ^ normalized.charCodeAt(i);\n  }\n  return (hash >>> 0).toString(16);\n}\n\nconst requestHash = body.requestHash || hashText(rawText);\n\n// ---- Asset type ----\nconst ASSET_KEYWORDS = [\n  { pattern: /\\bemails?\\b/i, label: 'Email' },\n  { pattern: /\\blinkedin ads?\\b/i, label: 'LinkedIn Ad' },\n  { pattern: /\\bfacebook ads?\\b/i, label: 'Facebook Ad' },\n  { pattern: /\\binstagram (posts?|ads?|stories?)\\b/i, label: 'Instagram Post' },\n  { pattern: /\\bbanners?\\b/i, label: 'Banner' },\n  { pattern: /\\bvideos?\\b/i, label: 'Video' },\n  { pattern: /\\bblog posts?\\b/i, label: 'Blog Post' },\n  { pattern: /\\bflyers?\\b/i, label: 'Flyer' },\n  { pattern: /\\bbrochures?\\b/i, label: 'Brochure' },\n  { pattern: /\\bsocial (media )?posts?\\b/i, label: 'Social Post' },\n  { pattern: /\\bads?\\b/i, label: 'Ad' },\n];\nlet assetType = 'Unspecified';\nfor (const entry of ASSET_KEYWORDS) {\n  if (entry.pattern.test(rawText)) { assetType = entry.label; break; }\n}\n\n// ---- Number of assets ----\nconst WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };\nlet numberOfAssets = null;\nconst digitMatch = rawText.match(/\\b(\\d{1,2})\\b(?=[^.]*?\\b(ads?|emails?|videos?|banners?|posts?|flyers?|brochures?)\\b)/i);\nif (digitMatch) {\n  numberOfAssets = parseInt(digitMatch[1], 10);\n} else {\n  const lower = rawText.toLowerCase();\n  for (const word of Object.keys(WORD_NUMBERS)) {\n    if (new RegExp('\\\\b' + word + '\\\\b').test(lower)) { numberOfAssets = WORD_NUMBERS[word]; break; }\n  }\n}\nconst numberOfAssetsMissing = numberOfAssets === null;\nif (numberOfAssets === null) numberOfAssets = 1;\n\n// ---- Target audience ----\nlet targetAudience = null;\nconst audienceMatch = rawText.match(/\\btarget(?:ing|ed)?\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|\\bfocus\\b|\\bwe need\\b|$)/i);\nif (audienceMatch) {\n  targetAudience = audienceMatch[1].trim();\n} else {\n  const forMatch = rawText.match(/\\bfor\\s+(our|the)\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|$)/i);\n  if (forMatch) targetAudience = forMatch[2].trim();\n}\n\n// ---- Core message ----\nlet coreMessage = null;\nconst focusMatch = rawText.match(/\\bfocus(?:ed|es|ing)?\\s+on\\s+([a-z0-9 ,'&-]+?)(?:\\.|$)/i);\nif (focusMatch) coreMessage = focusMatch[1].trim();\n\n// ---- Deadline ----\nconst WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];\nlet deadline = null;\nconst byMatch = rawText.match(/\\b(?:by|due)\\s+(next\\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow|today|end of (?:this |next )?week|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)/i);\nif (byMatch) {\n  const phrase = byMatch[2].toLowerCase();\n  const now = new Date(receivedAt);\n  if (phrase === 'today') {\n    deadline = now.toISOString().slice(0, 10);\n  } else if (phrase === 'tomorrow') {\n    const d = new Date(now); d.setDate(d.getDate() + 1);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (phrase.startsWith('end of')) {\n    const d = new Date(now);\n    const addWeek = phrase.includes('next') ? 7 : 0;\n    const daysToFriday = (5 - d.getDay() + 7) % 7;\n    d.setDate(d.getDate() + daysToFriday + addWeek);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (WEEKDAYS.includes(phrase)) {\n    const targetDay = WEEKDAYS.indexOf(phrase);\n    const d = new Date(now);\n    let diff = (targetDay - d.getDay() + 7) % 7;\n    if (diff === 0) diff = 7;\n    if (byMatch[1]) diff += 7;\n    d.setDate(d.getDate() + diff);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (/\\d{1,2}\\/\\d{1,2}/.test(phrase)) {\n    const parts = phrase.split('/').map(Number);\n    const year = parts[2] ? (parts[2] < 100 ? 2000 + parts[2] : parts[2]) : now.getFullYear();\n    const d = new Date(year, parts[0] - 1, parts[1]);\n    deadline = d.toISOString().slice(0, 10);\n  }\n}\n\n// ---- Missing information ----\nconst missingInformation = [];\nif (numberOfAssetsMissing) missingInformation.push('Number of assets was not stated - defaulted to 1.');\nif (!targetAudience) missingInformation.push('Target audience was not clearly stated.');\nif (!coreMessage) missingInformation.push('Core message / creative angle was not clearly stated.');\nif (!deadline) missingInformation.push('Deadline was not stated.');\nif (assetType === 'Unspecified') missingInformation.push('Asset type could not be identified.');\n\n// ---- Priority (mirrors frontend/src/utils/priority.ts) ----\nfunction calculatePriority(deadlineIso, numAssets, referenceDate) {\n  const assets = Number.isFinite(numAssets) && numAssets > 0 ? numAssets : 1;\n  if (!deadlineIso) return assets >= 6 ? 'Medium' : 'Low';\n  const deadlineDate = new Date(deadlineIso);\n  if (isNaN(deadlineDate.getTime())) return assets >= 6 ? 'Medium' : 'Low';\n  const msPerDay = 1000 * 60 * 60 * 24;\n  const daysUntil = Math.ceil((deadlineDate.getTime() - referenceDate.getTime()) / msPerDay);\n  if (daysUntil <= 1) return 'High';\n  const urgencyScore = daysUntil <= 3 ? 3 : daysUntil <= 7 ? 2 : 1;\n  const volumeScore = assets >= 10 ? 3 : assets >= 4 ? 2 : 1;\n  const total = urgencyScore + volumeScore;\n  if (total >= 5) return 'High';\n  if (total >= 3) return 'Medium';\n  return 'Low';\n}\nconst priority = calculatePriority(deadline, numberOfAssets, new Date(receivedAt));\n\n// ---- Recommended next step ----\nlet recommendedNextStep;\nif (missingInformation.length > 0) {\n  recommendedNextStep = 'Confirm the missing details above with the requester before starting production.';\n} else if (priority === 'High') {\n  recommendedNextStep = 'Kick off immediately - flag to the team as high priority.';\n} else {\n  recommendedNextStep = 'Add to the production queue at standard priority.';\n}\n\nreturn [{\n  json: {\n    requestId,\n    requestText: rawText,\n    requestHash,\n    receivedAt,\n    assetType,\n    numberOfAssets,\n    targetAudience: targetAudience || 'Not specified',\n    coreMessage: coreMessage || 'Not specified',\n    deadline,\n    priority,\n    missingInformation,\n    recommendedNextStep,\n  }\n}];"
       },
-      "id": "a874a927-feb7-41ba-8a8c-24f6967c3235",
+      "id": "e69386ab-7ee7-4906-937c-5330d11ce93d",
       "name": "Parse & Score (Mock AI)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        280,
-        300
+        288,
+        272
       ]
     },
     {
       "parameters": {
-        "operation": "read",
         "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "YOUR_GOOGLE_SHEET_ID"
+          "value": "1179Mg5ilADKkJvx-Xj5eq6dvSF3YpvRydR8hNh6hCqo",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "mode": "name",
-          "value": "Requests"
+          "value": "Requests",
+          "mode": "name"
         },
         "options": {}
       },
-      "id": "c6dcd0dc-bba5-49c0-a7c0-5af100ed579d",
+      "id": "0ccc1a4d-b8fb-431e-b589-13b67c615035",
       "name": "Read Existing Requests",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
         560,
-        300
+        272
       ],
       "alwaysOutputData": true,
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
-          "name": "Google Sheets account"
+          "id": "iJPYyKTgU2i0gUAb",
+          "name": "Google Sheets account 3"
         }
       }
     },
     {
       "parameters": {
-        "language": "javaScript",
         "jsCode": "// Combine the freshly parsed brief with whatever \"Read Existing Requests\"\n// found, and decide whether this is a duplicate. Runs no matter how many\n// rows came back (0 because the sheet is empty, or many).\nconst brief = $('Parse & Score (Mock AI)').first().json;\nconst existingRows = $input.all().map(entry => entry.json);\n\nconst isDuplicate = existingRows.some(\n  row => row.RequestHash && row.RequestHash === brief.requestHash\n);\n\nreturn [{\n  json: {\n    ...brief,\n    isDuplicate,\n  }\n}];"
       },
-      "id": "15a57209-0557-4195-8811-7620f7e0ac7b",
+      "id": "272597a7-c2cc-4048-ad7d-272af6212a8a",
       "name": "Merge Duplicate Check",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        840,
-        300
+        848,
+        272
       ]
     },
     {
@@ -83,7 +80,8 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "strict",
+            "version": 1
           },
           "conditions": [
             {
@@ -101,19 +99,17 @@
         },
         "options": {}
       },
-      "id": "82f194cb-4d7a-46a6-9c1e-1e155f3fa415",
+      "id": "1bb3fa20-c52f-4565-834f-2a8cb3733c00",
       "name": "Is Duplicate?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
         1120,
-        300
+        272
       ]
     },
     {
       "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { ok: true, duplicate: true, savedToSheet: false, brief: { assetType: $json.assetType, numberOfAssets: $json.numberOfAssets, targetAudience: $json.targetAudience, coreMessage: $json.coreMessage, deadline: $json.deadline, priority: $json.priority, missingInformation: $json.missingInformation, recommendedNextStep: $json.recommendedNextStep }, requestText: $json.requestText, requestId: $json.requestId, receivedAt: $json.receivedAt } }}",
         "options": {
           "responseHeaders": {
             "entries": [
@@ -125,13 +121,13 @@
           }
         }
       },
-      "id": "79cbc398-0777-49be-b607-f05dd6284fd5",
+      "id": "e4885c55-81ce-4bc9-a12d-a43f338974e0",
       "name": "Respond - Duplicate",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1400,
-        160
+        1408,
+        128
       ]
     },
     {
@@ -139,8 +135,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "YOUR_GOOGLE_SHEET_ID"
+          "value": "1179Mg5ilADKkJvx-Xj5eq6dvSF3YpvRydR8hNh6hCqo",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -150,46 +146,164 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "Timestamp": "={{ $json.receivedAt }}",
-            "RequestId": "={{ $json.requestId }}",
-            "RequestText": "={{ $json.requestText }}",
-            "RequestHash": "={{ $json.requestHash }}",
-            "AssetType": "={{ $json.assetType }}",
-            "NumberOfAssets": "={{ $json.numberOfAssets }}",
-            "TargetAudience": "={{ $json.targetAudience }}",
-            "CoreMessage": "={{ $json.coreMessage }}",
-            "Deadline": "={{ $json.deadline }}",
-            "Priority": "={{ $json.priority }}",
-            "MissingInformation": "={{ $json.missingInformation.join('; ') }}",
-            "RecommendedNextStep": "={{ $json.recommendedNextStep }}",
+            "Timestamp": "={{ $json.ReceivedAt }}",
+            "RequestId": "={{ $json.RequestId }}",
+            "RequestText": "={{ $json.RequestText }}",
+            "RequestHash": "={{ $json.RequestHash }}",
+            "AssetType": "={{ $json.AssetType }}",
+            "NumberOfAssets": "={{ $json.NumberOfAssets }}",
+            "TargetAudience": "={{ $json.TargetAudience }}",
+            "CoreMessage": "={{ $json.CoreMessage }}",
+            "Deadline": "={{ $json.Deadline }}",
+            "Priority": "={{ $json.Priority }}",
+            "MissingInformation": "={{ $json.MissingInformation.join('; ') }}",
+            "RecommendedNextStep": "={{ $json.RecommendedNextStep }}",
             "Status": "New"
           },
           "matchingColumns": [
             "RequestId"
           ],
-          "schema": []
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RequestId",
+              "displayName": "RequestId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RequestText",
+              "displayName": "RequestText",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RequestHash",
+              "displayName": "RequestHash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AssetType",
+              "displayName": "AssetType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NumberOfAssets",
+              "displayName": "NumberOfAssets",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "TargetAudience",
+              "displayName": "TargetAudience",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CoreMessage",
+              "displayName": "CoreMessage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Deadline",
+              "displayName": "Deadline",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "MissingInformation",
+              "displayName": "MissingInformation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RecommendedNextStep",
+              "displayName": "RecommendedNextStep",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
         },
         "options": {}
       },
-      "id": "e0813076-5e39-473c-ac1d-16061c1b84fa",
+      "id": "fa55754a-182f-4c7c-b0c6-98c5f3fc54e6",
       "name": "Append Row to Sheet",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1400,
-        420
+        1360,
+        528
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
-          "name": "Google Sheets account"
+          "id": "iJPYyKTgU2i0gUAb",
+          "name": "Google Sheets account 3"
         }
       }
     },
     {
       "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { ok: true, duplicate: false, savedToSheet: true, brief: { assetType: $json.assetType, numberOfAssets: $json.numberOfAssets, targetAudience: $json.targetAudience, coreMessage: $json.coreMessage, deadline: $json.deadline, priority: $json.priority, missingInformation: $json.missingInformation, recommendedNextStep: $json.recommendedNextStep }, requestText: $json.requestText, requestId: $json.requestId, receivedAt: $json.receivedAt } }}",
         "options": {
           "responseHeaders": {
             "entries": [
@@ -201,13 +315,13 @@
           }
         }
       },
-      "id": "40f7758b-fba8-47e3-af35-4bdb189eed7d",
+      "id": "0af84571-e569-4809-9b32-d71328298476",
       "name": "Respond - Saved",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
         1680,
-        420
+        384
       ]
     },
     {
@@ -217,48 +331,86 @@
         "width": 520,
         "color": 4
       },
-      "id": "c07a9948-39ab-4b03-a4db-58e074ea3b57",
+      "id": "5412b8f8-34a8-4765-8f35-ca6e3b4bd5dc",
       "name": "Sticky Note 467c",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        40
+        0
       ]
     },
     {
       "parameters": {
         "content": "**Mocked structuring**\nThis Code node fakes what an AI call would return, using keyword + regex rules. Swap it for a real model call later without touching anything downstream, as long as the output fields stay the same.",
-        "height": 160,
         "width": 280,
         "color": 5
       },
-      "id": "4643abef-badf-4380-8efc-20cb4448d5dd",
+      "id": "6f951acb-d0f1-4c5d-845f-89bc053b1d0e",
       "name": "Sticky Note 78bc",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        280,
-        540
+        288,
+        512
       ]
     },
     {
       "parameters": {
         "content": "**Duplicate detection**\nReads existing rows, then compares a hash of the normalized request text. If it matches a prior row, the request is marked duplicate and nothing new is appended.",
-        "height": 160,
         "width": 280,
         "color": 5
       },
-      "id": "d9136bd6-515a-4654-a446-65c8feda10e2",
+      "id": "6f659531-4a04-4305-9a8f-c3654e9b252f",
       "name": "Sticky Note 01ee",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         560,
-        540
+        512
       ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Merge Duplicate Check').first().json;\nreturn [{\n  json: {\n    ok: true,\n    duplicate: true,\n    savedToSheet: false,\n    requestId: d.requestId,\n    requestText: d.requestText,\n    receivedAt: d.receivedAt,\n    brief: {\n      assetType: d.assetType,\n      numberOfAssets: d.numberOfAssets,\n      targetAudience: d.targetAudience,\n      coreMessage: d.coreMessage,\n      deadline: d.deadline,\n      priority: d.priority,\n      missingInformation: d.missingInformation,\n      recommendedNextStep: d.recommendedNextStep\n    }\n  }\n}];"
+      },
+      "id": "bc506728-0e83-4ef5-a93e-c68a9df422e7",
+      "name": "Format Response - Duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Merge Duplicate Check').first().json;\nreturn [{\n  json: {\n    ok: true,\n    duplicate: false,\n    savedToSheet: true,\n    requestId: d.requestId,\n    requestText: d.requestText,\n    receivedAt: d.receivedAt,\n    brief: {\n      assetType: d.assetType,\n      numberOfAssets: d.numberOfAssets,\n      targetAudience: d.targetAudience,\n      coreMessage: d.coreMessage,\n      deadline: d.deadline,\n      priority: d.priority,\n      missingInformation: d.missingInformation,\n      recommendedNextStep: d.recommendedNextStep\n    }\n  }\n}];"
+      },
+      "id": "2e0ed6e8-3bfd-4ece-9044-17036db9a315",
+      "name": "Format Response - Saved",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n   return [{\n     json: {\n       Timestamp: d.receivedAt,\n       RequestId: d.requestId,\n       RequestText: d.requestText,\n       RequestHash: d.requestHash,\n       AssetType: d.assetType,\n       NumberOfAssets: d.numberOfAssets,\n       TargetAudience: d.targetAudience,\n       CoreMessage: d.coreMessage,\n       Deadline: d.deadline,\n       Priority: d.priority,\n       MissingInformation: Array.isArray(d.missingInformation) ? d.missingInformation.join('; ') : d.missingInformation,\n       RecommendedNextStep: d.recommendedNextStep,\n       Status: 'New',\n     }\n   }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        272
+      ],
+      "id": "9ea4129f-ea84-4a62-adc0-94b114c82684",
+      "name": "Prepare Row for Sheet"
     }
   ],
+  "pinData": {},
   "connections": {
     "Webhook - Receive Brief Request": {
       "main": [
@@ -308,14 +460,14 @@
       "main": [
         [
           {
-            "node": "Respond - Duplicate",
+            "node": "Format Response - Duplicate",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Append Row to Sheet",
+            "node": "Prepare Row for Sheet",
             "type": "main",
             "index": 0
           }
@@ -326,7 +478,40 @@
       "main": [
         [
           {
+            "node": "Format Response - Saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response - Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Respond - Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response - Saved": {
+      "main": [
+        [
+          {
             "node": "Respond - Saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Row for Sheet": {
+      "main": [
+        [
+          {
+            "node": "Append Row to Sheet",
             "type": "main",
             "index": 0
           }
@@ -334,11 +519,18 @@
       ]
     }
   },
-  "active": false,
+  "active": true,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
   },
+  "versionId": "91d2971c-aaa2-4fc7-a572-277a5d8d3485",
   "meta": {
-    "instanceId": "15f70cd1-bfd0-466c-a2a0-3b3c73d7af04"
-  }
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c14482ef00e066477fba34c364800e7a904f250d2b61ecbd64518bd71cdb1b7b"
+  },
+  "nodeGroups": [],
+  "id": "B09wCRpTr61pbXac",
+  "tags": []
 }
