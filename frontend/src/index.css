@@ -1,0 +1,55 @@
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* Palette - production docket / kraft paper */
+  --paper: #f2eee2;
+  --paper-card: #fbf9f3;
+  --ink: #22314a;
+  --ink-soft: #5c6a80;
+  --charcoal: #2b2620;
+  --line: #cbb994;
+  --line-faint: #e4dcc4;
+  --stamp-purple: #5b3e85;
+  --stamp-purple-dark: #472f6b;
+  --signal-high: #b23a2e;
+  --signal-medium: #b3791f;
+  --signal-low: #4b7a5e;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--paper);
+  background-image: radial-gradient(circle at 1px 1px, rgba(34, 49, 74, 0.05) 1px, transparent 0);
+  background-size: 22px 22px;
+  color: var(--charcoal);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+a {
+  color: var(--stamp-purple);
+}
+
+::selection {
+  background: var(--stamp-purple);
+  color: #fff;
+}

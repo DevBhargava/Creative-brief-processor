@@ -1,0 +1,65 @@
+.stamp {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 0.32em 0.7em;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  line-height: 1.1;
+  white-space: nowrap;
+  position: relative;
+  background: transparent;
+}
+
+.stamp::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.stamp--high {
+  color: var(--signal-high);
+}
+
+.stamp--medium {
+  color: var(--signal-medium);
+}
+
+.stamp--low {
+  color: var(--signal-low);
+}
+
+.stamp--processing {
+  color: var(--ink-soft);
+  animation: stamp-pulse 1.4s ease-in-out infinite;
+}
+
+.stamp--saved {
+  color: var(--signal-low);
+}
+
+.stamp--duplicate {
+  color: var(--signal-medium);
+}
+
+.stamp--error {
+  color: var(--signal-high);
+}
+
+@keyframes stamp-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp--processing {
+    animation: none;
+  }
+}

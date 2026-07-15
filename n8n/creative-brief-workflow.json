@@ -1,0 +1,344 @@
+{
+  "name": "Creative Brief Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "creative-brief",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "375427c1-805c-47a9-b69f-78730b4a05df",
+      "name": "Webhook - Receive Brief Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "d6ed8a0d-202a-488c-9bba-d0807b4665c4"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Mocked \"AI structuring\" step: rule-based extraction instead of a real LLM\n// call. Swap this out for a real AI Agent / HTTP Request node later without\n// changing anything downstream, as long as it returns the same fields.\nconst item = $input.first().json;\nconst rawText = (item.requestText || '').toString();\nconst requestId = 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);\nconst receivedAt = new Date().toISOString();\n\nfunction normalize(text) {\n  return text.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/[.,!?]+$/g, '');\n}\n\nfunction hashText(text) {\n  const normalized = normalize(text);\n  let hash = 5381;\n  for (let i = 0; i < normalized.length; i++) {\n    hash = (hash * 33) ^ normalized.charCodeAt(i);\n  }\n  return (hash >>> 0).toString(16);\n}\n\nconst requestHash = item.requestHash || hashText(rawText);\n\n// ---- Asset type ----\nconst ASSET_KEYWORDS = [\n  { pattern: /\\bemails?\\b/i, label: 'Email' },\n  { pattern: /\\blinkedin ads?\\b/i, label: 'LinkedIn Ad' },\n  { pattern: /\\bfacebook ads?\\b/i, label: 'Facebook Ad' },\n  { pattern: /\\binstagram (posts?|ads?|stories?)\\b/i, label: 'Instagram Post' },\n  { pattern: /\\bbanners?\\b/i, label: 'Banner' },\n  { pattern: /\\bvideos?\\b/i, label: 'Video' },\n  { pattern: /\\bblog posts?\\b/i, label: 'Blog Post' },\n  { pattern: /\\bflyers?\\b/i, label: 'Flyer' },\n  { pattern: /\\bbrochures?\\b/i, label: 'Brochure' },\n  { pattern: /\\bsocial (media )?posts?\\b/i, label: 'Social Post' },\n  { pattern: /\\bads?\\b/i, label: 'Ad' },\n];\nlet assetType = 'Unspecified';\nfor (const entry of ASSET_KEYWORDS) {\n  if (entry.pattern.test(rawText)) { assetType = entry.label; break; }\n}\n\n// ---- Number of assets ----\nconst WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };\nlet numberOfAssets = null;\nconst digitMatch = rawText.match(/\\b(\\d{1,2})\\b(?=[^.]*?\\b(ads?|emails?|videos?|banners?|posts?|flyers?|brochures?)\\b)/i);\nif (digitMatch) {\n  numberOfAssets = parseInt(digitMatch[1], 10);\n} else {\n  const lower = rawText.toLowerCase();\n  for (const word of Object.keys(WORD_NUMBERS)) {\n    if (new RegExp('\\\\b' + word + '\\\\b').test(lower)) { numberOfAssets = WORD_NUMBERS[word]; break; }\n  }\n}\nconst numberOfAssetsMissing = numberOfAssets === null;\nif (numberOfAssets === null) numberOfAssets = 1;\n\n// ---- Target audience ----\nlet targetAudience = null;\nconst audienceMatch = rawText.match(/\\btarget(?:ing|ed)?\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|\\bfocus\\b|\\bwe need\\b|$)/i);\nif (audienceMatch) {\n  targetAudience = audienceMatch[1].trim();\n} else {\n  const forMatch = rawText.match(/\\bfor\\s+(our|the)\\s+([a-z0-9 ,'&-]+?)(?:\\.|,|$)/i);\n  if (forMatch) targetAudience = forMatch[2].trim();\n}\n\n// ---- Core message ----\nlet coreMessage = null;\nconst focusMatch = rawText.match(/\\bfocus(?:ed|es|ing)?\\s+on\\s+([a-z0-9 ,'&-]+?)(?:\\.|$)/i);\nif (focusMatch) coreMessage = focusMatch[1].trim();\n\n// ---- Deadline ----\nconst WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];\nlet deadline = null;\nconst byMatch = rawText.match(/\\b(?:by|due)\\s+(next\\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow|today|end of (?:this |next )?week|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)/i);\nif (byMatch) {\n  const phrase = byMatch[2].toLowerCase();\n  const now = new Date(receivedAt);\n  if (phrase === 'today') {\n    deadline = now.toISOString().slice(0, 10);\n  } else if (phrase === 'tomorrow') {\n    const d = new Date(now); d.setDate(d.getDate() + 1);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (phrase.startsWith('end of')) {\n    const d = new Date(now);\n    const addWeek = phrase.includes('next') ? 7 : 0;\n    const daysToFriday = (5 - d.getDay() + 7) % 7;\n    d.setDate(d.getDate() + daysToFriday + addWeek);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (WEEKDAYS.includes(phrase)) {\n    const targetDay = WEEKDAYS.indexOf(phrase);\n    const d = new Date(now);\n    let diff = (targetDay - d.getDay() + 7) % 7;\n    if (diff === 0) diff = 7;\n    if (byMatch[1]) diff += 7;\n    d.setDate(d.getDate() + diff);\n    deadline = d.toISOString().slice(0, 10);\n  } else if (/\\d{1,2}\\/\\d{1,2}/.test(phrase)) {\n    const parts = phrase.split('/').map(Number);\n    const year = parts[2] ? (parts[2] < 100 ? 2000 + parts[2] : parts[2]) : now.getFullYear();\n    const d = new Date(year, parts[0] - 1, parts[1]);\n    deadline = d.toISOString().slice(0, 10);\n  }\n}\n\n// ---- Missing information ----\nconst missingInformation = [];\nif (numberOfAssetsMissing) missingInformation.push('Number of assets was not stated - defaulted to 1.');\nif (!targetAudience) missingInformation.push('Target audience was not clearly stated.');\nif (!coreMessage) missingInformation.push('Core message / creative angle was not clearly stated.');\nif (!deadline) missingInformation.push('Deadline was not stated.');\nif (assetType === 'Unspecified') missingInformation.push('Asset type could not be identified.');\n\n// ---- Priority (mirrors frontend/src/utils/priority.ts) ----\nfunction calculatePriority(deadlineIso, numAssets, referenceDate) {\n  const assets = Number.isFinite(numAssets) && numAssets > 0 ? numAssets : 1;\n  if (!deadlineIso) return assets >= 6 ? 'Medium' : 'Low';\n  const deadlineDate = new Date(deadlineIso);\n  if (isNaN(deadlineDate.getTime())) return assets >= 6 ? 'Medium' : 'Low';\n  const msPerDay = 1000 * 60 * 60 * 24;\n  const daysUntil = Math.ceil((deadlineDate.getTime() - referenceDate.getTime()) / msPerDay);\n  if (daysUntil <= 1) return 'High';\n  const urgencyScore = daysUntil <= 3 ? 3 : daysUntil <= 7 ? 2 : 1;\n  const volumeScore = assets >= 10 ? 3 : assets >= 4 ? 2 : 1;\n  const total = urgencyScore + volumeScore;\n  if (total >= 5) return 'High';\n  if (total >= 3) return 'Medium';\n  return 'Low';\n}\nconst priority = calculatePriority(deadline, numberOfAssets, new Date(receivedAt));\n\n// ---- Recommended next step ----\nlet recommendedNextStep;\nif (missingInformation.length > 0) {\n  recommendedNextStep = 'Confirm the missing details above with the requester before starting production.';\n} else if (priority === 'High') {\n  recommendedNextStep = 'Kick off immediately - flag to the team as high priority.';\n} else {\n  recommendedNextStep = 'Add to the production queue at standard priority.';\n}\n\nreturn [{\n  json: {\n    requestId,\n    requestText: rawText,\n    requestHash,\n    receivedAt,\n    assetType,\n    numberOfAssets,\n    targetAudience: targetAudience || 'Not specified',\n    coreMessage: coreMessage || 'Not specified',\n    deadline,\n    priority,\n    missingInformation,\n    recommendedNextStep,\n  }\n}];"
+      },
+      "id": "a874a927-feb7-41ba-8a8c-24f6967c3235",
+      "name": "Parse & Score (Mock AI)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Requests"
+        },
+        "options": {}
+      },
+      "id": "c6dcd0dc-bba5-49c0-a7c0-5af100ed579d",
+      "name": "Read Existing Requests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        300
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Combine the freshly parsed brief with whatever \"Read Existing Requests\"\n// found, and decide whether this is a duplicate. Runs no matter how many\n// rows came back (0 because the sheet is empty, or many).\nconst brief = $('Parse & Score (Mock AI)').first().json;\nconst existingRows = $input.all().map(entry => entry.json);\n\nconst isDuplicate = existingRows.some(\n  row => row.RequestHash && row.RequestHash === brief.requestHash\n);\n\nreturn [{\n  json: {\n    ...brief,\n    isDuplicate,\n  }\n}];"
+      },
+      "id": "15a57209-0557-4195-8811-7620f7e0ac7b",
+      "name": "Merge Duplicate Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "9750c92e-035f-4940-9c3b-3ca1d0538102",
+              "leftValue": "={{ $json.isDuplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "82f194cb-4d7a-46a6-9c1e-1e155f3fa415",
+      "name": "Is Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, duplicate: true, savedToSheet: false, brief: { assetType: $json.assetType, numberOfAssets: $json.numberOfAssets, targetAudience: $json.targetAudience, coreMessage: $json.coreMessage, deadline: $json.deadline, priority: $json.priority, missingInformation: $json.missingInformation, recommendedNextStep: $json.recommendedNextStep }, requestText: $json.requestText, requestId: $json.requestId, receivedAt: $json.receivedAt } }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "79cbc398-0777-49be-b607-f05dd6284fd5",
+      "name": "Respond - Duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1400,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Requests"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.receivedAt }}",
+            "RequestId": "={{ $json.requestId }}",
+            "RequestText": "={{ $json.requestText }}",
+            "RequestHash": "={{ $json.requestHash }}",
+            "AssetType": "={{ $json.assetType }}",
+            "NumberOfAssets": "={{ $json.numberOfAssets }}",
+            "TargetAudience": "={{ $json.targetAudience }}",
+            "CoreMessage": "={{ $json.coreMessage }}",
+            "Deadline": "={{ $json.deadline }}",
+            "Priority": "={{ $json.priority }}",
+            "MissingInformation": "={{ $json.missingInformation.join('; ') }}",
+            "RecommendedNextStep": "={{ $json.recommendedNextStep }}",
+            "Status": "New"
+          },
+          "matchingColumns": [
+            "RequestId"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "e0813076-5e39-473c-ac1d-16061c1b84fa",
+      "name": "Append Row to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1400,
+        420
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, duplicate: false, savedToSheet: true, brief: { assetType: $json.assetType, numberOfAssets: $json.numberOfAssets, targetAudience: $json.targetAudience, coreMessage: $json.coreMessage, deadline: $json.deadline, priority: $json.priority, missingInformation: $json.missingInformation, recommendedNextStep: $json.recommendedNextStep }, requestText: $json.requestText, requestId: $json.requestId, receivedAt: $json.receivedAt } }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "40f7758b-fba8-47e3-af35-4bdb189eed7d",
+      "name": "Respond - Saved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Setup checklist\n1. Create a Google Sheet with header row:\n   Timestamp | RequestId | RequestText | RequestHash | AssetType | NumberOfAssets | TargetAudience | CoreMessage | Deadline | Priority | MissingInformation | RecommendedNextStep | Status\n2. Open **Read Existing Requests** and **Append Row to Sheet** below - connect your Google Sheets credential and pick your spreadsheet + sheet.\n3. Click **Activate** (top right) to turn this workflow on.\n4. Copy the Webhook node's Production URL into your frontend's `.env` file as `VITE_N8N_WEBHOOK_URL`.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "c07a9948-39ab-4b03-a4db-58e074ea3b57",
+      "name": "Sticky Note 467c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Mocked structuring**\nThis Code node fakes what an AI call would return, using keyword + regex rules. Swap it for a real model call later without touching anything downstream, as long as the output fields stay the same.",
+        "height": 160,
+        "width": 280,
+        "color": 5
+      },
+      "id": "4643abef-badf-4380-8efc-20cb4448d5dd",
+      "name": "Sticky Note 78bc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        280,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Duplicate detection**\nReads existing rows, then compares a hash of the normalized request text. If it matches a prior row, the request is marked duplicate and nothing new is appended.",
+        "height": 160,
+        "width": 280,
+        "color": 5
+      },
+      "id": "d9136bd6-515a-4654-a446-65c8feda10e2",
+      "name": "Sticky Note 01ee",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        560,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Receive Brief Request": {
+      "main": [
+        [
+          {
+            "node": "Parse & Score (Mock AI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Score (Mock AI)": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Requests": {
+      "main": [
+        [
+          {
+            "node": "Merge Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Respond - Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append Row to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Row to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Respond - Saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "15f70cd1-bfd0-466c-a2a0-3b3c73d7af04"
+  }
+}
